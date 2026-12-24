@@ -175,6 +175,7 @@
     "./state/review": "./src/state/review.ts",
     "./state/runtime": "./src/state/runtime.ts",
     "./state/usage": "./src/state/usage.ts",
+    "./state/usage-pacing": "./src/state/usagePacing.ts",
     "./state/usage-selection": "./src/state/usageSelection.ts",
     "./state/usage-progress": "./src/state/usageProgress.ts",
     "./state/server": "./src/state/server.ts",

@@ -53,6 +53,7 @@ import {
   resolveProviderStatusCachePath,
   writeProviderStatusCache,
 } from "./providerStatusCache.ts";
+import { withWeeklyReadings } from "./weeklyUsageReadings.ts";
 import type {
   ProviderInstance,
   ProviderWorkspaceSnapshot,
@@ -789,11 +790,13 @@ export const layer = Layer.effect(
             const provider = applyProviderUpdateState(rawProvider);
             const key = snapshotInstanceKey(provider);
             updatedKeys.add(key);
+            const previous = mergedProviders.get(key);
             mergedProviders.set(
               key,
-              options?.replace === true
-                ? provider
-                : mergeProviderSnapshot(mergedProviders.get(key), provider),
+              withWeeklyReadings(
+                previous,
+                options?.replace === true ? provider : mergeProviderSnapshot(previous, provider),
+              ),
             );
           }
 

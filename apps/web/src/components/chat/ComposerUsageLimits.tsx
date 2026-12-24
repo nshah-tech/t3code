@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -7,6 +8,7 @@ import { GaugeIcon } from "lucide-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
+import { serverEnvironment } from "../../state/server";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { providerClients } from "../settings/providerDriverMeta";
@@ -138,6 +140,7 @@ function UsageLimitsBannerBody({
   readonly environmentId: EnvironmentId;
 }) {
   const messages = useMessages();
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const now = Date.parse(report.createdAt);
   return (
     <ComposerBanner.Scroll>
@@ -163,6 +166,10 @@ function UsageLimitsBannerBody({
                   driver={account.driver}
                   accentColor={account.accentColor}
                   windows={account.limits.windows}
+                  weeklyReadings={
+                    providers?.find(({ instanceId }) => instanceId === account.instanceId)
+                      ?.weeklyReadings
+                  }
                   now={now}
                 />
               )}

@@ -540,6 +540,18 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "pace-weekly-limits",
+    title: msg("Pace weekly limits"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage pacing daily target today budget quota")],
+  },
+  {
+    id: "usage-work-days",
+    title: msg("Work days"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage pacing weekend days off weekly limit")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",

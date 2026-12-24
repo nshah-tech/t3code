@@ -10,6 +10,7 @@ import { ServerProvider } from "@t3tools/contracts/server";
 import { UsageProviderKind } from "@t3tools/contracts/usage";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { weeklyPace } from "@t3tools/client-runtime/state/usage-pacing";
 import { resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import {
   type LimitPace,
@@ -121,13 +122,42 @@ export function usePaceMark(timeLeft: number | null) {
   return [setBar, roomy ? paceMarkStyles(timeLeft) : null] as const;
 }
 
+/** Work days that share out weekly limits, or null while pacing is off. */
+export function usePacingWorkDays() {
+  return useClientSettings((settings) =>
+    settings.usagePacingEnabled ? settings.usageWorkDays : null,
+  );
+}
+
+/** The marker on a limit bar: tonight's balance for a paced week, otherwise even spending by now. */
+export function useLimitLine(
+  window: ServerProviderUsageWindow,
+  weeklyReadings: ServerProvider["weeklyReadings"],
+  now: number,
+) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const pace = weeklyPace({ window, weeklyReadings, workDays: usePacingWorkDays(), now });
+  const gt = useGT();
+  const left = pace ? pace.remainingTonight : paceRemainingPercent(window, now);
+  if (left === null) return { pace, percent: null, label: null };
+  const percent = usageLimitDisplayPercent(left, showUsed);
+  const label = !pace
+    ? gt`${{ timeLeft: left }}% of the window left`
+    : showUsed
+      ? gt`${{ used: percent }}% used by tonight`
+      : gt`${{ left }}% left by tonight`;
+  return { pace, percent, label };
+}
+
 function WindowBar({
   color,
   window,
+  weeklyReadings,
   now,
 }: {
   readonly color: string;
   readonly window: ServerProviderUsageWindow;
+  readonly weeklyReadings: ServerProvider["weeklyReadings"];
   readonly now: number;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
@@ -136,30 +166,23 @@ function WindowBar({
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
-  const timeLeft = paceRemainingPercent(window, now);
-  const [barRef, paceMark] = usePaceMark(
-    timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
-  );
+  const line = useLimitLine(window, weeklyReadings, now);
+  const [barRef, paceMark] = usePaceMark(line.percent);
   const resetsIn = formatResetsIn(window, now, m);
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
     : null;
   const label = window.label;
-  const summary = showUsed
-    ? timeLeft === null
-      ? resetsIn
-        ? gt`${{ label }}: ${{ used: displayed }}% used, ${{ resetsIn }}`
-        : gt`${{ label }}: ${{ used: displayed }}% used`
-      : resetsIn
-        ? gt`${{ label }}: ${{ used: displayed }}% used, ${{ timeLeft }}% of the window left, ${{ resetsIn }}`
-        : gt`${{ label }}: ${{ used: displayed }}% used, ${{ timeLeft }}% of the window left`
-    : timeLeft === null
-      ? resetsIn
-        ? gt`${{ label }}: ${{ remaining }}% left, ${{ resetsIn }}`
-        : gt`${{ label }}: ${{ remaining }}% left`
-      : resetsIn
-        ? gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left, ${{ resetsIn }}`
-        : gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left`;
+  const balance = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ remaining }}% left`;
+  const summary = [
+    showUsed
+      ? gt`${{ label }}: ${{ used: displayed }}% used`
+      : gt`${{ label }}: ${{ remaining }}% left`,
+    line.label,
+    resetsIn,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <SharedTooltipTrigger
@@ -176,17 +199,15 @@ function WindowBar({
         <>
           <div className="flex flex-col gap-0.5">
             <span className="text-foreground">
-              {showUsed
-                ? timeLeft !== null
-                  ? gt`${{ used: displayed }}% used · ${{ timeLeft }}% of the window left`
-                  : gt`${{ used: displayed }}% used`
-                : timeLeft !== null
-                  ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
-                  : gt`${{ remaining }}% left`}
+              {[balance, line.label].filter(Boolean).join(" · ")}
             </span>
-            {timeLeft !== null ? (
+            {line.percent !== null ? (
               <span className="text-muted-foreground">
-                <T>The line is where even spending would be.</T>
+                {line.pace ? (
+                  <T>The line is where to end today.</T>
+                ) : (
+                  <T>The line is where even spending would be.</T>
+                )}
               </span>
             ) : null}
             {resetsAt ? (
@@ -225,16 +246,19 @@ export function LimitWindows({
   driver,
   accentColor,
   windows,
+  weeklyReadings,
   now,
   compact = false,
 }: {
   readonly driver: ServerProvider["driver"];
   readonly accentColor?: string | undefined;
   readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
+  readonly weeklyReadings?: ServerProvider["weeklyReadings"];
   readonly now: number;
   readonly compact?: boolean;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const workDays = usePacingWorkDays();
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   const gt = useGT();
   const m = useMessages();
@@ -247,7 +271,8 @@ export function LimitWindows({
       }
     >
       {windows.map((window) => {
-        const pace = paceOf(window, now);
+        const paced = weeklyPace({ window, weeklyReadings, workDays, now }) !== null;
+        const pace = paced ? null : paceOf(window, now);
         const resetsIn = formatResetsIn(window, now, m);
         return (
           <Fragment key={window.id}>
@@ -259,7 +284,7 @@ export function LimitWindows({
                   : gt`${{ remaining: remainingPercent(window) }}% left`}
               </span>
             </span>
-            <WindowBar color={color} window={window} now={now} />
+            <WindowBar color={color} window={window} weeklyReadings={weeklyReadings} now={now} />
             <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
               {pace ? <PaceIcon pace={pace} /> : null}
               <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>

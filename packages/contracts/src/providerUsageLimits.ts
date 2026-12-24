@@ -23,6 +23,17 @@ export const ServerProviderUsageWindow = Schema.Struct({
 });
 export type ServerProviderUsageWindow = typeof ServerProviderUsageWindow.Type;
 
+/** How a weekly window filled up since it last reset, so clients can tell what a local day used. */
+export const ServerProviderWeeklyReadings = Schema.Struct({
+  windowId: TrimmedNonEmptyString,
+  resetsAt: IsoDateTime,
+  /** Oldest first, only when usage changed: [minutes since the epoch, used percent]. */
+  readings: Schema.Array(
+    Schema.Tuple([NonNegativeInt, ServerProviderUsageWindow.fields.usedPercent]),
+  ),
+});
+export type ServerProviderWeeklyReadings = typeof ServerProviderWeeklyReadings.Type;
+
 /** One kind of banked reset, such as Claude's weekly reset or its Fable-only reset. */
 export const ServerProviderResetCreditOption = Schema.Struct({
   creditId: TrimmedNonEmptyString,
