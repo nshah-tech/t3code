@@ -59,6 +59,17 @@ it.each([
   ).toEqual([[minute("2026-01-12T10:00:00.000Z"), 3]]);
 });
 
+it("forgets an account once it signs out", () => {
+  const { usageLimits: _none, ...signedOut } = check("2026-01-07T11:00:00.000Z", 0);
+  expect(
+    readings(
+      check("2026-01-07T10:00:00.000Z", 40),
+      { ...signedOut, auth: { status: "unauthenticated" } },
+      check("2026-01-07T12:00:00.000Z", 5, { email: "b@example.com" }),
+    ),
+  ).toEqual([[minute("2026-01-07T12:00:00.000Z"), 5]]);
+});
+
 it("survives a check that reports no limits", () => {
   const { usageLimits: _none, ...failed } = check("2026-01-07T11:00:00.000Z", 0);
   expect(readings(check("2026-01-07T10:00:00.000Z", 40), failed)).toEqual([

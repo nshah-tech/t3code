@@ -3,8 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { weeklyPace } from "./usagePacing.ts";
 
-const WEEKDAYS = [1, 2, 3, 4, 5];
-
 // January 2026: the 6th is a Tuesday, the 7th a Wednesday, the 10th a Saturday.
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 0, day, hour, minute);
 
@@ -13,7 +11,7 @@ function pace(input: {
   readonly resetsAt: Date;
   readonly used: number;
   readonly readings: ReadonlyArray<readonly [Date, number]>;
-  readonly workDays?: readonly number[];
+  readonly recordedReset?: Date;
 }) {
   const resetsAt = input.resetsAt.toISOString();
   return weeklyPace({
@@ -28,11 +26,11 @@ function pace(input: {
     weeklyReadings: [
       {
         windowId: "weekly",
-        resetsAt,
+        resetsAt: (input.recordedReset ?? input.resetsAt).toISOString(),
         readings: input.readings.map(([time, percent]) => [time.getTime() / 60_000, percent]),
       },
     ],
-    workDays: input.workDays ?? WEEKDAYS,
+    workDays: [1, 2, 3, 4, 5],
     now: input.now.getTime(),
   });
 }
@@ -111,6 +109,28 @@ describe("weeklyPace", () => {
       readings: [[at(7, 10), 50]],
     });
     expect(plan).toMatchObject({ status: "unknown", remainingTonight: null });
+  });
+
+  it("ignores readings left over from last week", () => {
+    const plan = pace({
+      now: at(7, 15),
+      resetsAt: at(13, 16),
+      recordedReset: at(6, 16),
+      used: 5,
+      readings: [[at(6, 15), 80]],
+    });
+    expect(plan).toBeNull();
+  });
+
+  it("rounds half percentages like the weekly balance", () => {
+    const plan = pace({
+      now: at(7, 15),
+      resetsAt: at(12, 9),
+      used: 58.5,
+      readings: [[at(6, 17), 34]],
+    });
+    // The weekly bar shows 58.5% used as 42% left.
+    expect(plan).toMatchObject({ usedPercent: 24, leftPercent: -2, remainingTonight: 44 });
   });
 
   it("starts today over when a reset credit empties the week", () => {

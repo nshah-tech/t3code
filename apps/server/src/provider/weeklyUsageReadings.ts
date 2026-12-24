@@ -17,6 +17,8 @@ export function withWeeklyReadings(
 ): ServerProvider {
   const kept =
     previous === undefined ||
+    // Whoever signs in next may be someone else.
+    next.auth.status === "unauthenticated" ||
     changed(previous.auth.email, next.auth.email) ||
     changed(previous.auth.workspaceId, next.auth.workspaceId)
       ? []

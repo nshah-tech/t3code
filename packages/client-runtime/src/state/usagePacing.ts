@@ -3,6 +3,11 @@ import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsage
 import type { ServerProvider } from "@t3tools/contracts/server";
 
 const MINUTE = 60_000;
+// Matches the server: a smaller move is jitter in the reported reset, not a new week.
+const RESET_JITTER = 60 * MINUTE;
+
+// Rounds the way remaining percentages do, so today's numbers add up with the weekly bar.
+const wholePercent = (used: number) => 100 - Math.round(100 - used);
 
 export interface PacedDay {
   /** Local midnight that starts the day. */
@@ -46,7 +51,7 @@ function localNoon(day: number): number {
 /**
  * Splits what a weekly limit had left this morning across the work days before it resets.
  * Null when there is no plan to make: pacing is off, or the window is not weekly, has no reset time,
- * or has no recorded readings.
+ * or has no readings from this week.
  */
 export function weeklyPace(input: {
   readonly window: ServerProviderUsageWindow;
@@ -64,16 +69,18 @@ export function weeklyPace(input: {
     recorded === undefined ||
     workDays === null ||
     workDays.length === 0 ||
-    !(resetsAt > now)
+    !(resetsAt > now) ||
+    // A hub can report the new week before the signed-in account's readings start over.
+    Math.abs(Date.parse(recorded.resetsAt) - resetsAt) >= RESET_JITTER
   ) {
     return null;
   }
   const startsAt = resetsAt - window.windowDurationMins * MINUTE;
   const readings = recorded.readings.map(([minute, percent]) => ({
     at: minute * MINUTE,
-    percent: Math.round(percent),
+    percent: wholePercent(percent),
   }));
-  const usedNow = Math.round(window.usedPercent);
+  const usedNow = wholePercent(window.usedPercent);
   const usedAt = (at: number) =>
     at <= startsAt ? 0 : (readings.findLast((reading) => reading.at < at)?.percent ?? null);
 

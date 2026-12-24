@@ -72,7 +72,7 @@ export function TodayCard({
         </div>
         <div className="flex min-w-0 flex-col gap-1 @2xl/pool:flex-row">
           {accounts.map((entry) => (
-            <TodayBar key={entry.account.key} {...entry} showAccountName={accounts.length > 1} />
+            <TodayBar key={entry.account.key} {...entry} showAccountName={members.length > 1} />
           ))}
         </div>
       </div>
@@ -200,7 +200,7 @@ function TodayBar({
         style={{ width: `${fill}%`, ...(over ? {} : { backgroundColor: color }) }}
       />
       <div className="relative flex h-full min-w-0 items-center gap-1.5 px-2 text-xs">
-        {/* One account already has its reading in the headline. */}
+        {/* A provider's only account already has its reading in the headline. */}
         {showAccountName ? (
           <>
             <AccountName
