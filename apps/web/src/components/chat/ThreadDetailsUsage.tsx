@@ -30,6 +30,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { weeklyPace } from "@t3tools/client-runtime/state/usage-pacing";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
@@ -40,6 +41,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
+import { usePacingWorkDays } from "../usage/UsageLimits";
 import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
@@ -103,6 +105,7 @@ export function ThreadDetailsUsage({
     cwd,
   );
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const workDays = usePacingWorkDays();
   const limitsRef = useRef<HTMLDivElement>(null);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
@@ -126,9 +129,15 @@ export function ThreadDetailsUsage({
   const groups = Object.entries(
     Arr.groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
   ).map(([key, group]) => {
-    const limits = group.map(({ key, window }) => ({
+    const limits = group.map(({ key, window, accountLabel }) => ({
       key,
-      reading: limitReading(window, now, showUsed),
+      reading: limitReading(
+        window,
+        now,
+        showUsed,
+        workDays,
+        accountLabel === undefined ? provider?.weeklyReadings : undefined,
+      ),
     }));
     // Only native Claude windows use seven_day to distinguish the general allowance.
     const { driver, accountLabel } = group[0];
@@ -283,7 +292,13 @@ export function ThreadDetailsUsage({
                         key={JSON.stringify([key, member.account.key])}
                         {...props}
                         member={member}
-                        reading={limitReading(member.window, now, showUsed)}
+                        reading={limitReading(
+                          member.window,
+                          now,
+                          showUsed,
+                          workDays,
+                          member.account.weeklyReadings,
+                        )}
                       />
                     ));
                   })}
@@ -423,6 +438,8 @@ function limitReading(
   window: ServerProviderUsageWindow | LimitPoolWindow,
   now: number,
   showUsed: boolean,
+  workDays: readonly number[] | null,
+  weeklyReadings: ServerProvider["weeklyReadings"],
 ) {
   const pool = "members" in window ? window : null;
   const weeklyMembers =
@@ -436,15 +453,40 @@ function limitReading(
     left = Math.round(100 - used / weeklyMembers.length);
   }
   const displayed = usageLimitDisplayPercent(left, showUsed);
-  const pace = pool ? pool.pace : paceOf(window, now);
-  const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
+  // Only a single account has a week to plan; accounts in a pool reset on different days.
+  const [only] = pool ? (pool.members.length === 1 ? pool.members : []) : [];
+  const paced = weeklyPace({
+    window: only?.window ?? window,
+    weeklyReadings: pool ? only?.account.weeklyReadings : weeklyReadings,
+    workDays,
+    now,
+  });
+  const pace = paced ? null : pool ? pool.pace : paceOf(window, now);
+  const timeLeft = paced
+    ? paced.remainingTonight
+    : pool
+      ? pool.paceRemainingPercent
+      : paceRemainingPercent(window, now);
   const next = pool && nextPoolReset(pool, now);
   // A pooled limit can be ahead on average but refill before it runs out.
   const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
-  const ahead =
-    pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
+  const ahead = paced
+    ? paced.status === "target" && paced.leftPercent < 0 && left > 0
+    : pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
   const tone = limitTone(left, ahead);
-  return { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone };
+  return {
+    window,
+    pool,
+    weeklyMembers,
+    left,
+    displayed,
+    paced,
+    pace,
+    timeLeft,
+    next,
+    ahead,
+    tone,
+  };
 }
 
 function limitValueColor(tone: UsageTone) {
@@ -473,7 +515,7 @@ function LimitRow({
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const { window, pool, left, displayed, pace, timeLeft, next, ahead, tone } = reading;
+  const { window, pool, left, displayed, paced, pace, timeLeft, next, ahead, tone } = reading;
   const accounts = pool?.members.length ?? 1;
   const from = member ? poolSources({ members: [member] }) : pool && poolSources(pool);
   const name = member?.account.displayName ?? member?.account.email;
@@ -493,6 +535,13 @@ function LimitRow({
         }
       : null;
   const timing = [
+    paced?.status === "target"
+      ? paced.leftPercent < 0
+        ? gt`${{ percent: -paced.leftPercent }}% over today’s target`
+        : gt`${{ percent: paced.leftPercent }}% left for today`
+      : paced?.status === "dayOff"
+        ? gt`Day off`
+        : null,
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
       : null,

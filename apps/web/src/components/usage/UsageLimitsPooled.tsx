@@ -8,7 +8,6 @@ import {
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
-  paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
   type ResetCreditChoice,
@@ -16,6 +15,7 @@ import {
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { weeklyPace } from "@t3tools/client-runtime/state/usage-pacing";
 import { AlertTriangleIcon, ExternalLinkIcon, InfoIcon, TicketIcon } from "lucide-react";
 import {
   createContext,
@@ -44,7 +44,16 @@ import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import {
+  PaceIcon,
+  ResetCreditDialog,
+  barColor,
+  useLimitLine,
+  usePaceMark,
+  usePacingWorkDays,
+  useResetCredit,
+} from "./UsageLimits";
+import { TodayCard } from "./UsagePacing";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -125,7 +134,7 @@ function AccountAvatar({
   return account.email ? <AccountChip email={account.email} /> : null;
 }
 
-function AccountName({
+export function AccountName({
   account,
   className,
 }: {
@@ -179,7 +188,7 @@ function SegmentPopover({
   const m = useMessages();
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
-  const timeLeft = paceRemainingPercent(window, now);
+  const line = useLimitLine(window, account.weeklyReadings, now);
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
     account.environments.length > 0
@@ -240,13 +249,19 @@ function SegmentPopover({
             {resetsIn ? ` · ${resetsIn}` : ""}
           </Row>
         ) : null}
-        {timeLeft !== null ? (
+        {line.percent === null ? null : line.pace ? (
+          <Row label={gt({ context: "weekly balance to end today with" })`Tonight`}>
+            {showUsed
+              ? gt`${{ used: line.percent }}% used`
+              : gt`${{ remaining: line.percent }}% left`}
+          </Row>
+        ) : (
           <Row label={gt`Even pace`}>
             {showUsed
-              ? gt`${{ elapsed: usageLimitDisplayPercent(timeLeft, true) }}% used by now`
-              : gt`${{ timeLeft }}% left by now`}
+              ? gt`${{ elapsed: line.percent }}% used by now`
+              : gt`${{ timeLeft: line.percent }}% left by now`}
           </Row>
-        ) : null}
+        )}
         {reset && reset.restoresPercent > 0 ? (
           <Row label={gt({ context: "a reset credit restores part of the pool" })`Restores`}>
             {gt`+${{ percent: reset.restoresPercent }}% of pool`}
@@ -412,8 +427,8 @@ function SegmentTriggers({
   const payload: SegmentPayload = { account, window, reset, redeem };
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
-  const timeLeft = paceRemainingPercent(window, now);
-  const pacePercent = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
+  const line = useLimitLine(window, account.weeklyReadings, now);
+  const pacePercent = line.percent;
   const [segmentRef, paceMark] = usePaceMark(pacePercent);
   const fullHeightMarker = !showAccountName && pacePercent !== null;
   const m = useMessages();
@@ -428,7 +443,7 @@ function SegmentTriggers({
       ? gt`${{ name }}: ${{ used: displayed }}% used`
       : gt`${{ name }}: ${{ remaining }}% left`,
     resetsIn,
-    timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
+    line.label,
     credits
       ? gt`${plural(
           { count: credits },
@@ -701,6 +716,10 @@ function PoolWindowCard({
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const m = useMessages();
+  const workDays = usePacingWorkDays();
+  const paced = pool.members.some(({ account, window }) =>
+    weeklyPace({ window, weeklyReadings: account.weeklyReadings, workDays, now }),
+  );
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
     <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
@@ -720,7 +739,7 @@ function PoolWindowCard({
                 <T context="remaining usage percentage">left</T>
               )}
             </span>
-            {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
+            {pool.pace && !paced ? <PaceIcon pace={pool.pace} /> : null}
           </span>
         </span>
         {nextRefill && pool.columns.length > 1 ? (
@@ -812,6 +831,11 @@ function PoolSection({
   const color = barColor(pool.driver);
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const windows = displayLimitWindows(pool);
+  // Provider-wide weekly limit; model-only limits keep just their line.
+  const general = windows.find(
+    ({ kind, members }) =>
+      kind === "weekly" && members.every(({ window }) => window.modelIds === undefined),
+  );
   const m = useMessages();
   return (
     <section className="flex flex-col gap-3">
@@ -834,14 +858,18 @@ function PoolSection({
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
         return (
-          <PoolWindowCard
-            key={`${window.kind}:${window.id}`}
-            pool={window}
-            color={color}
-            now={now}
-            label={details?.label}
-            description={details?.description}
-          />
+          <Fragment key={`${window.kind}:${window.id}`}>
+            <PoolWindowCard
+              pool={window}
+              color={color}
+              now={now}
+              label={details?.label}
+              description={details?.description}
+            />
+            {window === general ? (
+              <TodayCard members={window.members} color={color} now={now} />
+            ) : null}
+          </Fragment>
         );
       })}
     </section>

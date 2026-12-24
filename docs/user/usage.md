@@ -49,6 +49,7 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
 **Usage → Limits** pools subscription quotas per provider across connected environments and hubs (deduplicating the same account signed in on multiple machines).
 
 - **In chat**: Run `/usage-limits` in the composer to view the current model's snapshot without running the agent, or enable **Settings → Appearance → Thread details → Usage limits** (web/desktop). Drag the grip at an item's left edge to move it on the thread details card.
+- **Pace a weekly limit**: Turn on **Settings → Threads → Usage pacing** (web/desktop) and pick your work days. Each account's weekly balance this morning is split across the work days left before it resets. The line on the weekly bar marks where to end today, and **Today** shows what is left or how far over you are. Days off get no target, but using some then lowers later ones. Targets begin the day after T3 Code first sees an account's week, and accounts seen only through a hub are not paced.
 - **Reset credits**: Click an account segment/row to inspect plan details and redeem banked Codex/Claude reset credits via **Use reset** (Claude resets unavailable on macOS Keychain logins).
 - **Provider notes**:
   - **OpenCode**: OpenCode 2 servers with usage reporting show Go allowances and Console budgets for the connected workspace. Local servers can also report Go usage from a Go API key (`OPENCODE_API_KEY`).

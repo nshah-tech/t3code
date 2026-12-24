@@ -32,6 +32,7 @@ import { HostPressure } from "./resourceTelemetry.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import {
   ServerProviderUsageLimits,
+  ServerProviderWeeklyReadings,
   type UsageLimitSourceSnapshot,
   UsageLimitSourceSnapshots,
 } from "./providerUsageLimits.ts";
@@ -359,6 +360,8 @@ export const ServerProvider = Schema.Struct({
    */
   workspaceRescannedAt: Schema.optionalKey(IsoDateTime),
   usageLimits: Schema.optional(ServerProviderUsageLimits),
+  // Kept apart from `usageLimits`, which a failed check or a restart empties.
+  weeklyReadings: Schema.optionalKey(ForwardCompatibleArray(ServerProviderWeeklyReadings)),
   versionAdvisory: Schema.optionalKey(ServerProviderVersionAdvisory),
   compatibilityAdvisory: Schema.optionalKey(ServerProviderCompatibilityAdvisory),
   updateState: Schema.optionalKey(ServerProviderUpdateState),

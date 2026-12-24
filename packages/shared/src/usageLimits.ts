@@ -400,6 +400,7 @@ export interface LimitAccount {
     readonly input: ProviderConsumeResetCreditInput;
   } | null;
   readonly limits: ServerProviderUsageLimits;
+  readonly weeklyReadings?: ServerProvider["weeklyReadings"];
 }
 
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
@@ -498,6 +499,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       redeem:
         hubRedeems.get(key)?.redeem ??
         (creditSource ? creditSource.redeem : (winner.redeem ?? previous.redeem ?? next.redeem)),
+      weeklyReadings: winner.weeklyReadings ?? previous.weeklyReadings ?? next.weeklyReadings,
       limits: {
         ...winner.limits,
         ...(creditSource?.limits.resetCredits
@@ -523,6 +525,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         sourceLabel: null,
         redeem: { environmentId, input: { instanceId: provider.instanceId } },
         limits: provider.usageLimits,
+        weeklyReadings: provider.weeklyReadings,
       });
     }
   }
